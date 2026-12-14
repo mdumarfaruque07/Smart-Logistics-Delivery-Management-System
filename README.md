@@ -2,6 +2,32 @@
 
 This project models how a delivery platform accepts orders, reserves warehouse stock and assigns deliveries. The first working component tracks inventory for one warehouse in memory. Stock lasts for the lifetime of the Inventory instance.
 
+## Project layout
+
+```text
+frontend/                    React and Vite dashboard (planned)
+  public/
+  src/
+    assets/  components/  pages/  hooks/  context/
+    services/  utils/  styles/
+backend/                     Spring Boot API
+  pom.xml
+  src/main/java/logistics/   Application entry point and feature packages
+  src/main/resources/db/     PostgreSQL schema migrations
+  src/test/java/logistics/   Backend tests
+```
+
+## Create the PostgreSQL schema
+
+From the project root, run these commands once with a local PostgreSQL server running and its command-line tools on your PATH. Use a PostgreSQL account with permission to create a database.
+
+```sh
+createdb -U postgres logistics
+psql -U postgres -d logistics -v ON_ERROR_STOP=1 --single-transaction -f backend/src/main/resources/db/migration/V1__initial_schema.sql
+```
+
+Each inventory row holds one product's available quantity at one warehouse. An order belongs to one customer and one warehouse and can contain several products. This migration sets up storage for the upcoming APIs. The current Java inventory example still runs in memory.
+
 ## Run the backend
 
 With JDK 17 or newer and Maven 3.6.3 or newer installed, start the Spring Boot server from the project root.
