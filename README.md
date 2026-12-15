@@ -1,6 +1,6 @@
 # Smart Logistics & Delivery Management System
 
-This project models how a delivery platform accepts orders, reserves warehouse stock and assigns deliveries. The first working component tracks inventory for one warehouse in memory. Stock lasts for the lifetime of the Inventory instance.
+This project models how a delivery platform accepts orders, reserves warehouse stock and assigns deliveries. The inventory API stores available stock per warehouse and product in PostgreSQL.
 
 ## Project layout
 
@@ -26,17 +26,36 @@ createdb -U postgres logistics
 psql -U postgres -d logistics -v ON_ERROR_STOP=1 --single-transaction -f backend/src/main/resources/db/migration/V1__initial_schema.sql
 ```
 
-Each inventory row holds one product's available quantity at one warehouse. An order belongs to one customer and one warehouse and can contain several products. This migration sets up storage for the upcoming APIs. The current Java inventory example still runs in memory.
+Each inventory row holds one product's available quantity at one warehouse. An order belongs to one customer and one warehouse and can contain several products.
 
 ## Run the backend
 
-With JDK 17 or newer and Maven 3.6.3 or newer installed, start the Spring Boot server from the project root.
+With JDK 17 or newer and Maven 3.6.3 or newer installed, set `SPRING_DATASOURCE_PASSWORD` in your shell to your PostgreSQL password. The defaults are database `logistics` on `localhost:5432` and user `postgres`. Use `SPRING_DATASOURCE_URL` and `SPRING_DATASOURCE_USERNAME` to override them. Start the local server from the project root.
 
 ```sh
 mvn -f backend/pom.xml spring-boot:run
 ```
 
 Open [the health endpoint](http://localhost:8080/actuator/health) in a browser. A healthy server returns HTTP 200 with `{"status":"UP"}`. Press Ctrl+C in the terminal to stop the server.
+
+## Try the stock API
+
+On a fresh database, run the following SQL in `psql -U postgres -d logistics`. Use the returned warehouse ID in the URL.
+
+```sql
+INSERT INTO warehouses (name, address) VALUES ('Central', 'Market Road') RETURNING id;
+INSERT INTO products (sku, name) VALUES ('NOTEBOOK', 'Notebook');
+```
+
+In PowerShell, set the available quantity to 12, then read it back.
+
+```powershell
+$stockUrl = 'http://localhost:8080/api/warehouses/1/inventory/NOTEBOOK'
+Invoke-RestMethod -Method Put -Uri $stockUrl -ContentType 'application/json' -Body '{"availableQuantity":12}'
+Invoke-RestMethod -Uri $stockUrl
+```
+
+`PUT` creates or replaces the warehouse's stock count. Zero is valid. Invalid quantities return HTTP 400. An unknown warehouse or product returns HTTP 404. A `GET` before the first stock entry also returns HTTP 404.
 
 ## Run the inventory checks
 
