@@ -38,6 +38,24 @@ mvn -f backend/pom.xml spring-boot:run
 
 Open [the health endpoint](http://localhost:8080/actuator/health) in a browser. A healthy server returns HTTP 200 with `{"status":"UP"}`. Press Ctrl+C in the terminal to stop the server.
 
+## Register and sign in
+
+Registration creates a customer account. Use an email address and a password of 12 to 128 characters. The API stores a salted PBKDF2 hash in PostgreSQL. Login uses a session cookie. In PowerShell, this example creates a new demo account and reads the signed-in email.
+
+```powershell
+$auth = 'http://localhost:8080/api/auth'
+$token = Invoke-RestMethod "$auth/csrf" -SessionVariable session
+$headers = @{ 'X-CSRF-TOKEN' = $token.token }
+$credentials = @{ email = "demo-$([guid]::NewGuid())@example.org"; password = [guid]::NewGuid().ToString() }
+Invoke-RestMethod "$auth/register" -Method Post -WebSession $session -Headers $headers -ContentType 'application/json' -Body ($credentials | ConvertTo-Json)
+Invoke-RestMethod "$auth/login" -Method Post -WebSession $session -Headers $headers -ContentType 'application/x-www-form-urlencoded' -Body $credentials
+Invoke-RestMethod "$auth/me" -WebSession $session
+$token = Invoke-RestMethod "$auth/csrf" -WebSession $session
+Invoke-RestMethod "$auth/logout" -Method Post -WebSession $session -Headers @{ 'X-CSRF-TOKEN' = $token.token }
+```
+
+Registration returns HTTP 201, invalid details return 400 and a duplicate email returns 409. Login and logout return 204. Invalid credentials and an unauthenticated request to `/me` return 401. Fetch a fresh CSRF token after login for subsequent writes.
+
 ## Try the stock API
 
 On a fresh database, run the following SQL in `psql -U postgres -d logistics`. Use the returned warehouse ID in the URL.
