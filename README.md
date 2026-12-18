@@ -90,6 +90,17 @@ Invoke-RestMethod -Uri $stockUrl -WebSession $session
 
 `PUT` creates or replaces the warehouse's stock count. Zero is valid. Invalid quantities return HTTP 400. An unknown warehouse or product returns HTTP 404. A `GET` before the first stock entry also returns HTTP 404.
 
+## Select a warehouse
+
+A signed-in customer or admin can preview which warehouse can fill a cart. Use the session and CSRF token from the stock example.
+
+```powershell
+$cart = '{"items":[{"sku":"NOTEBOOK","quantity":2}]}'
+Invoke-RestMethod 'http://localhost:8080/api/warehouses/select' -Method Post -WebSession $session -Headers @{ 'X-CSRF-TOKEN' = $token.token } -ContentType 'application/json' -Body $cart
+```
+
+The API adds quantities for repeated SKUs and returns the lowest eligible warehouse ID, for example `{"warehouseId":1}`. Selection reads current stock. Reservation happens separately at order placement. An empty cart or invalid quantity returns HTTP 400. If no single warehouse has every requested unit, the response is HTTP 409.
+
 ## Run the inventory checks
 
 From the project root with JDK 11 or newer installed, run the following commands.

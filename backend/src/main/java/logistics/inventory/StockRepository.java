@@ -1,9 +1,11 @@
 package logistics.inventory;
 
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.support.SqlArrayValue;
 import org.springframework.stereotype.Repository;
 
 import java.util.Optional;
+import java.util.Map;
 
 @Repository
 class StockRepository {
@@ -11,6 +13,20 @@ class StockRepository {
 
     StockRepository(JdbcTemplate jdbc) {
         this.jdbc = jdbc;
+    }
+
+    Optional<Long> selectWarehouse(Map<String, Long> requested) {
+        var skus = new SqlArrayValue("text", requested.keySet().toArray());
+        var quantities = new SqlArrayValue("bigint", requested.values().toArray());
+        return jdbc.queryForList("""
+                SELECT i.warehouse_id
+                FROM unnest(?::text[], ?::bigint[]) AS item(sku, quantity)
+                JOIN inventory i ON i.sku = item.sku AND i.available_quantity >= item.quantity
+                GROUP BY i.warehouse_id
+                HAVING count(*) = ?
+                ORDER BY i.warehouse_id
+                LIMIT 1
+                """, Long.class, skus, quantities, requested.size()).stream().findFirst();
     }
 
     Optional<Integer> findQuantity(long warehouseId, String sku) {
