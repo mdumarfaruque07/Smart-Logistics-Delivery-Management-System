@@ -58,6 +58,18 @@ Registration returns HTTP 201, invalid details return 400 and a duplicate email 
 
 ## Try the stock API
 
+| Signed-in role | View own profile | Read warehouse stock | Set warehouse stock |
+| --- | --- | --- | --- |
+| CUSTOMER | Yes | Yes | No |
+| PARTNER | Yes | No | No |
+| ADMIN | Yes | Yes | Yes |
+
+Public registration always creates a customer. For a local admin demo, use a database operator account to assign the role to your registered demo user, then sign in again. Roles are loaded at login.
+
+```sql
+UPDATE users SET role = 'ADMIN' WHERE email = 'your-registered-demo-email@example.org';
+```
+
 On a fresh database, run the following SQL in `psql -U postgres -d logistics`. Use the returned warehouse ID in the URL.
 
 ```sql
@@ -65,12 +77,15 @@ INSERT INTO warehouses (name, address) VALUES ('Central', 'Market Road') RETURNI
 INSERT INTO products (sku, name) VALUES ('NOTEBOOK', 'Notebook');
 ```
 
-In PowerShell, set the available quantity to 12, then read it back.
+After assigning the role, use the same demo credentials from the registration example in PowerShell. Sign in, fetch a fresh CSRF token, set the quantity to 12 and read it back.
 
 ```powershell
 $stockUrl = 'http://localhost:8080/api/warehouses/1/inventory/NOTEBOOK'
-Invoke-RestMethod -Method Put -Uri $stockUrl -ContentType 'application/json' -Body '{"availableQuantity":12}'
-Invoke-RestMethod -Uri $stockUrl
+$token = Invoke-RestMethod "$auth/csrf" -SessionVariable session
+Invoke-RestMethod "$auth/login" -Method Post -WebSession $session -Headers @{ 'X-CSRF-TOKEN' = $token.token } -Body $credentials
+$token = Invoke-RestMethod "$auth/csrf" -WebSession $session
+Invoke-RestMethod -Method Put -Uri $stockUrl -WebSession $session -Headers @{ 'X-CSRF-TOKEN' = $token.token } -ContentType 'application/json' -Body '{"availableQuantity":12}'
+Invoke-RestMethod -Uri $stockUrl -WebSession $session
 ```
 
 `PUT` creates or replaces the warehouse's stock count. Zero is valid. Invalid quantities return HTTP 400. An unknown warehouse or product returns HTTP 404. A `GET` before the first stock entry also returns HTTP 404.

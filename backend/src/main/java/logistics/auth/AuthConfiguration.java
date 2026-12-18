@@ -2,6 +2,7 @@ package logistics.auth;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.core.userdetails.User;
@@ -30,11 +31,16 @@ class AuthConfiguration {
     }
 
     @Bean
-    SecurityFilterChain authEndpoints(HttpSecurity http) throws Exception {
-        return http.securityMatcher("/api/auth/**")
+    SecurityFilterChain apiEndpoints(HttpSecurity http) throws Exception {
+        String stock = "/api/warehouses/{warehouseId}/inventory/{sku}";
+        return http.securityMatcher("/api/**")
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/api/auth/csrf", "/api/auth/register", "/api/auth/login").permitAll()
-                        .anyRequest().authenticated())
+                        .requestMatchers(HttpMethod.GET, "/api/auth/csrf").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/auth/me").authenticated()
+                        .requestMatchers(HttpMethod.GET, stock).hasAnyRole("CUSTOMER", "ADMIN")
+                        .requestMatchers(HttpMethod.PUT, stock).hasRole("ADMIN")
+                        .anyRequest().denyAll())
                 .requestCache(cache -> cache.disable())
                 .exceptionHandling(errors -> errors.authenticationEntryPoint(
                         (request, response, error) -> response.setStatus(401)))
