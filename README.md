@@ -15,6 +15,9 @@ backend/                     Spring Boot API
   src/main/java/logistics/   Application entry point and feature packages
   src/main/resources/db/     PostgreSQL schema migrations
   src/test/java/logistics/   Backend tests
+route-engine/                Standalone C++ shortest-path engine
+  data/                      Sample roads and distances in metres
+  src/                       Graph loader and Dijkstra algorithm
 ```
 
 ## Create the PostgreSQL schema
@@ -100,6 +103,31 @@ Invoke-RestMethod 'http://localhost:8080/api/warehouses/select' -Method Post -We
 ```
 
 The API adds quantities for repeated SKUs and returns the lowest eligible warehouse ID, for example `{"warehouseId":1}`. Selection reads current stock. Reservation happens separately at order placement. An empty cart or invalid quantity returns HTTP 400. If no single warehouse has every requested unit, the response is HTTP 409.
+
+## Place an order
+
+Use a signed-in `CUSTOMER` session with stock available for the requested items. In the registration example, run the following after fetching the new CSRF token and before logging out.
+
+```powershell
+$order = '{"deliveryAddress":"Lake","items":[{"sku":"NOTEBOOK","quantity":2}]}'
+Invoke-RestMethod 'http://localhost:8080/api/orders' -Method Post -WebSession $session -Headers @{ 'X-CSRF-TOKEN' = $token.token } -ContentType 'application/json' -Body $order
+```
+
+The server takes the customer identity from the session and selects a warehouse at checkout. It locks the requested stock rows in SKU order, rechecks availability, and tries the next eligible warehouse if necessary. One PostgreSQL transaction records the order, inserts its items and deducts stock. A successful request returns HTTP 201 with a response such as `{"orderId":1,"warehouseId":1,"status":"PLACED"}`. A blank address or invalid cart returns 400. Insufficient stock returns 409.
+
+## Find the shortest route
+
+From the project root, compile the standalone engine with a C++14 compiler and run the sample in PowerShell.
+
+```powershell
+New-Item -ItemType Directory -Force out | Out-Null
+g++ -std=c++14 -O2 route-engine/src/main.cpp -o out/route.exe
+.\out\route.exe route-engine/data/roads.txt Central Lake
+```
+
+The result is `3400 Central Market Park Station Lake`. The first value is the total distance in metres. The remaining values are the stops in travel order.
+
+Each nonblank row in `roads.txt` contains two case-sensitive location names without spaces and a nonnegative integer distance. Each road works in both directions. Dijkstra's algorithm uses a min-priority queue to visit the closest pending location. The engine exits with code 1 for invalid input and 2 for disconnected locations, such as Central and Island.
 
 ## Run the inventory checks
 

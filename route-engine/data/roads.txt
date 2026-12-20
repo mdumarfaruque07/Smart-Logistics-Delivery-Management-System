@@ -1,0 +1,10 @@
+Central Market 1200
+Central Park 3300
+Central Station 4500
+Market Park 700
+Market Station 2600
+Park Station 900
+Park Lake 1900
+Station Lake 600
+Lake EastDepot 1400
+Harbour Island 850
