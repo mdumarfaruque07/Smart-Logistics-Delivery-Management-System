@@ -10,6 +10,7 @@
 struct Route {
     long long metres;
     std::vector<std::string> stops;
+    std::vector<long long> distances;
 };
 
 Route shortestRoute(const RoadNetwork& network, const std::string& start, const std::string& end) {
@@ -37,7 +38,11 @@ Route shortestRoute(const RoadNetwork& network, const std::string& start, const 
                 stops.push_back(previous.at(stops.back()));
             }
             std::reverse(stops.begin(), stops.end());
-            return {visit.first, stops};
+            std::vector<long long> distances;
+            for (const auto& stop : stops) {
+                distances.push_back(distance.at(stop));
+            }
+            return {visit.first, stops, distances};
         }
         for (const Road& road : network.at(current)) {
             const long long candidate = visit.first + road.metres;
@@ -49,12 +54,13 @@ Route shortestRoute(const RoadNetwork& network, const std::string& start, const 
             }
         }
     }
-    return {-1, {}};
+    return {-1, {}, {}};
 }
 
 int main(int argc, char* argv[]) {
-    if (argc != 4) {
-        std::cerr << "Usage: route <roads-file> <start> <end>\n";
+    const bool steps = argc == 5 && std::string(argv[4]) == "--steps";
+    if (argc != 4 && !steps) {
+        std::cerr << "Usage: route <roads-file> <start> <end> [--steps]\n";
         return 1;
     }
     try {
@@ -64,6 +70,12 @@ int main(int argc, char* argv[]) {
         if (route.stops.empty()) {
             std::cerr << "No route available\n";
             return 2;
+        }
+        if (steps) {
+            for (std::size_t i = 0; i < route.stops.size(); ++i) {
+                std::cout << route.distances[i] << ' ' << route.stops[i] << '\n';
+            }
+            return 0;
         }
         std::cout << route.metres;
         for (const auto& stop : route.stops) {

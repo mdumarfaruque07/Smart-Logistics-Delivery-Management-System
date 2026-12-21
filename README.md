@@ -15,8 +15,8 @@ backend/                     Spring Boot API
   src/main/java/logistics/   Application entry point and feature packages
   src/main/resources/db/     PostgreSQL schema migrations
   src/test/java/logistics/   Backend tests
-route-engine/                Standalone C++ shortest-path engine
-  data/                      Sample roads and distances in metres
+route-engine/                C++ shortest-path engine used by Spring Boot
+  data/                      Sample roads in metres and simulated coordinates
   src/                       Graph loader and Dijkstra algorithm
 ```
 
@@ -29,9 +29,17 @@ createdb -U postgres logistics
 psql -U postgres -d logistics -v ON_ERROR_STOP=1 --single-transaction -f backend/src/main/resources/db/migration/V1__initial_schema.sql
 ```
 
+Apply the delivery migration once after V1. For an existing V1 database, start here.
+
+```sh
+psql -U postgres -d logistics -v ON_ERROR_STOP=1 --single-transaction -f backend/src/main/resources/db/migration/V2__delivery_dispatch.sql
+```
+
 Each inventory row holds one product's available quantity at one warehouse. An order belongs to one customer and one warehouse and can contain several products.
 
 ## Run the backend
+
+Build the [route engine](#find-the-shortest-route) from the project root before starting the API. Recompile older binaries to include the `--steps` option. The backend looks for `out/route.exe` and `route-engine/data/` relative to the project root. When running from another directory, set `ROUTING_ROOT` to the absolute project root.
 
 With JDK 17 or newer and Maven 3.6.3 or newer installed, set `SPRING_DATASOURCE_PASSWORD` in your shell to your PostgreSQL password. The defaults are database `logistics` on `localhost:5432` and user `postgres`. Use `SPRING_DATASOURCE_URL` and `SPRING_DATASOURCE_USERNAME` to override them. Start the local server from the project root.
 
@@ -110,7 +118,8 @@ Use a signed-in `CUSTOMER` session with stock available for the requested items.
 
 ```powershell
 $order = '{"deliveryAddress":"Lake","items":[{"sku":"NOTEBOOK","quantity":2}]}'
-Invoke-RestMethod 'http://localhost:8080/api/orders' -Method Post -WebSession $session -Headers @{ 'X-CSRF-TOKEN' = $token.token } -ContentType 'application/json' -Body $order
+$placed = Invoke-RestMethod 'http://localhost:8080/api/orders' -Method Post -WebSession $session -Headers @{ 'X-CSRF-TOKEN' = $token.token } -ContentType 'application/json' -Body $order
+$placed
 ```
 
 The server takes the customer identity from the session and selects a warehouse at checkout. It locks the requested stock rows in SKU order, rechecks availability, and tries the next eligible warehouse if necessary. One PostgreSQL transaction records the order, inserts its items and deducts stock. A successful request returns HTTP 201 with a response such as `{"orderId":1,"warehouseId":1,"status":"PLACED"}`. A blank address or invalid cart returns 400. Insufficient stock returns 409.
@@ -128,6 +137,30 @@ g++ -std=c++14 -O2 route-engine/src/main.cpp -o out/route.exe
 The result is `3400 Central Market Park Station Lake`. The first value is the total distance in metres. The remaining values are the stops in travel order.
 
 Each nonblank row in `roads.txt` contains two case-sensitive location names without spaces and a nonnegative integer distance. Each road works in both directions. Dijkstra's algorithm uses a min-priority queue to visit the closest pending location. The engine exits with code 1 for invalid input and 2 for disconnected locations, such as Central and Island.
+
+Signed-in users can request `GET /api/routes?from=Central&to=Lake`. The response contains the total metres and each stop's cumulative distance and coordinates. Unknown locations return 400, disconnected locations return 404, and an unavailable executable returns 503.
+
+## Dispatch and track a delivery
+
+1. Use a warehouse named after a road node, such as `Central`. For a street address, include a separate `"destinationNode":"Lake"` in the order. Otherwise the address itself is the node. The dispatcher skips orders with unmapped or disconnected endpoints, leaving them `PLACED` with stock reserved. For existing orders, set `orders.destination_node` to the corresponding node in PostgreSQL.
+2. Register a separate demo partner in another PowerShell window. After registration, use the database operator account to run `UPDATE users SET role = 'PARTNER' WHERE email = 'your-partner-email@example.org';` with the registered email. Sign in again and fetch a new CSRF token.
+3. In the partner session, check in at a location from `route-engine/data/locations.csv`. This makes the partner available until assigned. Moving a busy partner returns 409.
+
+```powershell
+$api = 'http://localhost:8080/api'
+$token = Invoke-RestMethod "$api/auth/csrf" -WebSession $session
+Invoke-RestMethod "$api/partners/me/location" -Method Put -WebSession $session -Headers @{ 'X-CSRF-TOKEN' = $token.token } -ContentType 'application/json' -Body '{"node":"Market"}'
+```
+
+4. Place an order in the customer session. Add `"priority":"EXPRESS"` to the order for priority delivery. Every three seconds, the dispatcher checks express orders first, then standard orders. Within a priority it uses creation time and order ID. It chooses the available partner with the shortest road distance to pickup, breaking ties by partner ID. The partner can read `GET /api/partners/me/assignment` during a trip.
+5. Poll the tracking endpoint from the customer's PowerShell window. The customer who placed the order, the assigned partner and admins can view the trip.
+
+```powershell
+$tracking = "http://localhost:8080/api/orders/$($placed.orderId)/tracking"
+Invoke-RestMethod $tracking -WebSession $session | ConvertTo-Json -Depth 6
+```
+
+The order moves from `PLACED` to `ASSIGNED`, `OUT_FOR_DELIVERY` and `DELIVERED`. The ETA includes travel to pickup and onward to the customer at 10 m/s (36 km/h). Each tracking request calculates a simulated position along the saved route. For a faster demo, set `DISPATCH_METRES_PER_SECOND` to `100` before starting the backend. On arrival the partner becomes available at the destination.
 
 ## Run the inventory checks
 
