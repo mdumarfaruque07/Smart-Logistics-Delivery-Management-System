@@ -22,9 +22,11 @@ class TripTest {
         Instant eta = time.plusSeconds(40);
         assertEquals(3, trip.stops().size());
         assertEquals(400, trip.totalMetres());
-        assertEquals(warehouse.position(), trip.positionAt(time, eta, time.plusSeconds(10)));
-        assertEquals(new Position(1.5, 1), trip.positionAt(time, eta, time.plusSeconds(25)));
-        assertEquals(end.position(), trip.positionAt(time, eta, time.plusSeconds(45)));
+        Instant pickup = time.plusSeconds(10);
+        assertEquals(warehouse.position(), trip.positionAt(time, pickup, eta, pickup));
+        assertEquals(new Position(1.5, 1), trip.positionAt(time, pickup, eta, time.plusSeconds(25)));
+        assertEquals(end.position(), trip.positionAt(time, pickup, eta, time.plusSeconds(45)));
+        assertEquals(warehouse.position(), trip.positionAt(time, time.plusSeconds(2), eta, time.plusSeconds(2)));
     }
 
     @Test
@@ -32,6 +34,6 @@ class TripTest {
         Stop stop = new Stop("Central", 0, new Position(1, 1));
         Route atDepot = new Route(0, List.of(stop));
         Trip trip = Trip.combine(atDepot, atDepot);
-        assertEquals(stop.position(), trip.positionAt(Instant.EPOCH, Instant.EPOCH, Instant.EPOCH));
+        assertEquals(stop.position(), trip.positionAt(Instant.EPOCH, Instant.EPOCH, Instant.EPOCH, Instant.EPOCH));
     }
 }

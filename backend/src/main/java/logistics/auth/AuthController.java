@@ -1,6 +1,6 @@
 package logistics.auth;
 
-import java.security.Principal;
+import org.springframework.security.core.Authentication;
 import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Pattern;
@@ -52,7 +52,8 @@ class AuthController {
     }
 
     @GetMapping("/me")
-    Map<String, String> me(Principal principal) {
-        return Map.of("email", principal.getName());
+    Map<String, String> me(Authentication principal) {
+        String role = principal.getAuthorities().iterator().next().getAuthority().replaceFirst("^ROLE_", "");
+        return Map.of("email", principal.getName(), "role", role);
     }
 }

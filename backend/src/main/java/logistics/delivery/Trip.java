@@ -19,15 +19,17 @@ record Trip(List<Stop> stops, long pickupMetres, long totalMetres) {
         return new Trip(stops, pickup.metres(), pickup.metres() + delivery.metres());
     }
 
-    Position positionAt(Instant start, Instant eta, Instant now) {
+    Position positionAt(Instant start, Instant pickup, Instant eta, Instant now) {
         if (!now.isBefore(eta)) {
             return stops.get(stops.size() - 1).position();
         }
         if (!now.isAfter(start)) {
             return stops.get(0).position();
         }
-        double travelled = totalMetres * (double) Duration.between(start, now).toNanos()
-                / Duration.between(start, eta).toNanos();
+        double travelled = now.isBefore(pickup)
+                ? pickupMetres * (double) Duration.between(start, now).toNanos() / Duration.between(start, pickup).toNanos()
+                : pickupMetres + (totalMetres - pickupMetres) * (double) Duration.between(pickup, now).toNanos()
+                        / Duration.between(pickup, eta).toNanos();
         for (int i = 1; i < stops.size(); i++) {
             Stop a = stops.get(i - 1);
             Stop b = stops.get(i);

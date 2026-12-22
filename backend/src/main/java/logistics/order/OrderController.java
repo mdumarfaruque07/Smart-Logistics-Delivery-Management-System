@@ -19,13 +19,17 @@ class OrderController {
 
     @PostMapping("/api/orders")
     @ResponseStatus(HttpStatus.CREATED)
-    OrderService.PlacedOrder place(Principal customer, @RequestBody Checkout checkout) {
+    OrderService.PlacedOrder place(Principal customer, @RequestBody Checkout checkout,
+                                  @RequestHeader(value = "Idempotency-Key", required = false) String key) {
+        if (key != null && !key.matches("[a-zA-Z0-9._:-]{1,128}")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid idempotency key");
+        }
         if (checkout.deliveryAddress() == null || checkout.deliveryAddress().isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Delivery address is required");
         }
         if (checkout.destinationNode() != null && !routes.known(checkout.destinationNode())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown destination node");
         }
-        return orders.place(customer.getName(), checkout);
+        return orders.place(customer.getName(), checkout, key);
     }
 }

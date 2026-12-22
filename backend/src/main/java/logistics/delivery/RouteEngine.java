@@ -39,6 +39,10 @@ public class RouteEngine {
         return locations.containsKey(node);
     }
 
+    public List<String> nodes() {
+        return locations.keySet().stream().sorted().toList();
+    }
+
     Optional<Route> find(String from, String to) {
         if (!known(from) || !known(to)) {
             return Optional.empty();

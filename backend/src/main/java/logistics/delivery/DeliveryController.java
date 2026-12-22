@@ -38,6 +38,14 @@ class DeliveryController {
 
     record Location(String node) {}
 
+    @GetMapping("/partners/me/location")
+    Location currentLocation(Principal principal) {
+        return jdbc.query("""
+                SELECT node FROM partner_positions p JOIN users u ON p.partner_id = u.id WHERE u.email = ?
+                """, (row, index) -> new Location(row.getString(1)), principal.getName())
+                .stream().findFirst().orElse(new Location(null));
+    }
+
     @PutMapping("/partners/me/location")
     @Transactional
     @ResponseStatus(HttpStatus.NO_CONTENT)
@@ -61,8 +69,42 @@ class DeliveryController {
         }
     }
 
-    record Tracking(long orderId, String status, String priority, Long partnerId, Instant assignedAt,
-                    Instant pickupAt, Instant eta, Trip route, Position position) {}
+    record StatusUpdate(String status) {}
+
+    @PatchMapping("/partners/me/orders/{id}/status")
+    @Transactional
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void updateStatus(Principal principal, @PathVariable long id, @RequestBody StatusUpdate update) {
+        int changed;
+        if ("OUT_FOR_DELIVERY".equals(update.status())) {
+            changed = jdbc.update("""
+                    UPDATE orders o SET status = 'OUT_FOR_DELIVERY',
+                        pickup_at = least(statement_timestamp(), pickup_at),
+                        eta = least(statement_timestamp(), pickup_at) + (eta - pickup_at)
+                    FROM users u WHERE o.id = ? AND o.partner_id = u.id AND u.email = ?
+                        AND o.status = 'ASSIGNED'
+                    """, id, principal.getName());
+        } else if ("DELIVERED".equals(update.status())) {
+            changed = jdbc.update("""
+                    WITH completed AS (
+                        UPDATE orders o SET status = 'DELIVERED', eta = least(eta, statement_timestamp())
+                        FROM users u WHERE o.id = ? AND o.partner_id = u.id AND u.email = ?
+                            AND o.status = 'OUT_FOR_DELIVERY'
+                        RETURNING o.partner_id, coalesce(o.destination_node, o.delivery_address) AS destination
+                    )
+                    UPDATE partner_positions p SET node = c.destination
+                    FROM completed c WHERE c.partner_id = p.partner_id
+                    """, id, principal.getName());
+        } else {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid delivery status");
+        }
+        if (changed != 1) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Assignment or status changed");
+        }
+    }
+
+    record Tracking(long orderId, String status, String priority, String deliveryAddress, Long partnerId,
+                    Instant assignedAt, Instant pickupAt, Instant eta, Trip route, Position position) {}
 
     @GetMapping("/orders/{id}/tracking")
     Tracking tracking(Principal principal, @PathVariable long id) {
@@ -86,16 +128,18 @@ class DeliveryController {
         long id = row.getLong("id");
         String status = row.getString("status");
         String priority = row.getString("priority");
+        String address = row.getString("delivery_address");
         String route = row.getString("route");
         if (route == null) {
-            return new Tracking(id, status, priority, null, null, null, null, null, null);
+            return new Tracking(id, status, priority, address, null, null, null, null, null, null);
         }
         try {
             Trip trip = json.readValue(route, Trip.class);
             Instant start = row.getTimestamp("assigned_at").toInstant();
             Instant eta = row.getTimestamp("eta").toInstant();
-            return new Tracking(id, status, priority, row.getLong("partner_id"), start,
-                    row.getTimestamp("pickup_at").toInstant(), eta, trip, trip.positionAt(start, eta, Instant.now()));
+            Instant pickup = row.getTimestamp("pickup_at").toInstant();
+            return new Tracking(id, status, priority, address, row.getLong("partner_id"), start,
+                    pickup, eta, trip, trip.positionAt(start, pickup, eta, Instant.now()));
         } catch (JsonProcessingException e) {
             throw new SQLException("Cannot read trip for order " + id, e);
         }

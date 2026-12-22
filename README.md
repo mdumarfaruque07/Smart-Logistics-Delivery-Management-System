@@ -5,11 +5,10 @@ This project models how a delivery platform accepts orders, reserves warehouse s
 ## Project layout
 
 ```text
-frontend/                    React and Vite dashboard (planned)
+frontend/                    Parcelway dashboard (React and Vite)
   public/
   src/
-    assets/  components/  pages/  hooks/  context/
-    services/  utils/  styles/
+    assets/  components/  pages/  hooks/  services/  styles/
 backend/                     Spring Boot API
   pom.xml
   src/main/java/logistics/   Application entry point and feature packages
@@ -20,7 +19,17 @@ route-engine/                C++ shortest-path engine used by Spring Boot
   src/                       Graph loader and Dijkstra algorithm
 ```
 
-## Create the PostgreSQL schema
+## Start locally on Windows
+
+For PostgreSQL 18 on `127.0.0.1:5432`, build the [route engine](#find-the-shortest-route) and run `mvn -f backend/pom.xml package` once and after backend changes. From the project root, start the backend in PowerShell.
+
+```powershell
+.\start-backend.ps1
+```
+
+Enter your local `postgres` password at the masked prompt. The launcher checks the `logistics` database and prompts before creating a missing database or applying migrations. Keep the terminal open. Once [backend health](http://127.0.0.1:8080/actuator/health) shows `UP`, start the [React dashboard](#run-the-react-dashboard) in a second terminal. Vite proxies API requests to port 8080.
+
+## Create the PostgreSQL schema manually
 
 From the project root, run these commands once with a local PostgreSQL server running and its command-line tools on your PATH. Use a PostgreSQL account with permission to create a database.
 
@@ -33,6 +42,12 @@ Apply the delivery migration once after V1. For an existing V1 database, start h
 
 ```sh
 psql -U postgres -d logistics -v ON_ERROR_STOP=1 --single-transaction -f backend/src/main/resources/db/migration/V2__delivery_dispatch.sql
+```
+
+Apply V3 once after V2 to enable safe checkout retries.
+
+```sh
+psql -U postgres -d logistics -v ON_ERROR_STOP=1 --single-transaction -f backend/src/main/resources/db/migration/V3__checkout_retries.sql
 ```
 
 Each inventory row holds one product's available quantity at one warehouse. An order belongs to one customer and one warehouse and can contain several products.
@@ -48,6 +63,25 @@ mvn -f backend/pom.xml spring-boot:run
 ```
 
 Open [the health endpoint](http://localhost:8080/actuator/health) in a browser. A healthy server returns HTTP 200 with `{"status":"UP"}`. Press Ctrl+C in the terminal to stop the server.
+
+## Run the React dashboard
+
+With the API running on port 8080 and Node.js 22.12+ installed, open a second terminal at the project root.
+
+```sh
+npm ci --prefix frontend
+npm run dev --prefix frontend
+```
+
+Open the local URL printed by Vite. The development server proxies `/api` to Spring Boot. To create a production build run `npm run build --prefix frontend`.
+
+For a local demo, add the warehouse and products from the stock example. Register separate accounts and assign the partner and admin roles in PostgreSQL as described below. Sign in again after each role change. Use separate browser profiles for simultaneous sessions.
+
+- **Admin** — set inventory and see order totals and the last seven days of order volume.
+- **Customer** — create a cart, choose an area reachable from the warehouse and place an order. Select an order from history to see the simulated position and ETA, refreshed every three seconds.
+- **Partner** — check in, open the assigned trip, confirm pickup and mark the delivery complete. The simulator also progresses trips automatically as their pickup and arrival times pass.
+
+The dashboard sends an `Idempotency-Key` on checkout. It retries a timeout, dropped response or transient HTTP failure up to twice with the same key. Repeating that key with the same cart, address, destination and priority returns the original order ID. A different checkout with that key returns 409. API clients should generate a fresh key for each new purchase.
 
 ## Register and sign in
 
