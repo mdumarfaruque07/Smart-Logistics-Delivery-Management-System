@@ -1,0 +1,38 @@
+name: Parcelway checks
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PARCELWAY_PORT: 18081
+      COMPOSE_PROJECT_NAME: parcelway-ci
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate disposable credentials
+        run: |
+          echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)" >> "$GITHUB_ENV"
+          echo "DEMO_PASSWORD=$(openssl rand -hex 16)" >> "$GITHUB_ENV"
+      - name: Build dashboard, route engine and tested backend
+        run: docker compose up --build -d
+      - name: Check the dashboard and API
+        run: |
+          curl --retry 30 --retry-all-errors --retry-delay 2 -fsS "http://127.0.0.1:$PARCELWAY_PORT/actuator/health/readiness" | grep -q UP
+          curl -fsS "http://127.0.0.1:$PARCELWAY_PORT/" | grep -q Parcelway
+          python3 tests/checkout.py
+      - name: Verify route caching in Redis
+        run: |
+          key=$(docker compose exec -T redis redis-cli --scan --pattern 'parcelway:route:*:Central:Lake')
+          test -n "$key"
+          test "$(docker compose exec -T redis redis-cli TTL "$key")" -gt 0
+      - name: Show application logs on failure
+        if: failure()
+        run: docker compose logs app
+      - name: Remove disposable stack
+        if: always()
+        run: docker compose down --volumes

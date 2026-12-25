@@ -50,6 +50,30 @@ class OrderService {
         return order;
     }
 
+    @Transactional
+    public void cancel(String email, long orderId) {
+        // The status check and row lock serialize cancellation with pickup and dispatch.
+        var warehouses = jdbc.queryForList("""
+                UPDATE orders o SET status = 'CANCELLED', partner_id = NULL, route = NULL,
+                    assigned_at = NULL, pickup_at = NULL, eta = NULL
+                FROM users u WHERE o.customer_id = u.id AND u.email = ? AND o.id = ?
+                  AND (o.status = 'PLACED' OR (o.status = 'ASSIGNED' AND o.pickup_at > clock_timestamp()))
+                RETURNING o.warehouse_id
+                """, Long.class, email, orderId);
+        if (warehouses.isEmpty()) {
+            String status = jdbc.queryForList("""
+                    SELECT o.status FROM orders o JOIN users u ON o.customer_id = u.id
+                    WHERE u.email = ? AND o.id = ?
+                    """, String.class, email, orderId).stream().findFirst()
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+            if ("CANCELLED".equals(status)) {
+                return;
+            }
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Pickup has already started");
+        }
+        stock.restoreOrder(warehouses.get(0), orderId);
+    }
+
     private Optional<PlacedOrder> replay(String email, String key, Checkout checkout, Map<String, Long> requested) {
         // A concurrent retry waits for the first checkout to commit or roll back.
         long customer = jdbc.queryForList("SELECT id FROM users WHERE email = ? AND role = 'CUSTOMER' FOR UPDATE",

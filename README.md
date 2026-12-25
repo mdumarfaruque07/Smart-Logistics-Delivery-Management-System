@@ -1,6 +1,48 @@
-# Smart Logistics & Delivery Management System
+# Parcelway | Smart Logistics & Delivery Management System
 
-This project models how a delivery platform accepts orders, reserves warehouse stock and assigns deliveries. The inventory API stores available stock per warehouse and product in PostgreSQL.
+Parcelway lets a customer order from a warehouse, a delivery partner confirm pickup and an admin manage stock. The dispatcher picks a free rider by road distance. A small C++ engine calculates shortest paths on a sample road network, and the dashboard simulates movement along the route.
+
+## Try the Docker demo
+
+Install Docker with Compose v2. From the project root, copy [.env.example](.env.example) to `.env` if you do not already have one. Choose distinct values for `POSTGRES_PASSWORD` and `DEMO_PASSWORD` (12–128 characters for the demo password). Keep this file local.
+
+```sh
+docker compose up --build -d
+docker compose logs -f app
+```
+
+Open [Parcelway](http://127.0.0.1:8081/) when [readiness](http://127.0.0.1:8081/actuator/health/readiness) returns `UP`. The app serves React and the API on the same port. Set `PARCELWAY_PORT` to change the host port. Use separate browser profiles for simultaneous sessions.
+
+| Account | What to try |
+| --- | --- |
+| `customer@parcelway.test` | Order one notebook to Lake, then open tracking. |
+| `partner@parcelway.test` | See the assignment from Market to Central to Lake. Confirm pickup and mark delivered. |
+| `admin@parcelway.test` | Check the order chart and search for `PW-NOTE` to see the remaining stock. |
+
+All three accounts use `DEMO_PASSWORD` in this **local demo**. The first run creates the schema in a separate PostgreSQL volume. The Spring `demo` profile seeds three users, two warehouses and four products only on an empty database. Existing local PostgreSQL data stays separate. Changing the environment later leaves existing account passwords unchanged. Stop with `docker compose down` to keep the volume. This setup is intended for local demonstrations.
+
+## How it works
+
+```mermaid
+flowchart LR
+    UI[React dashboard] --> API[Spring Boot API]
+    API --> Orders[Checkout and inventory]
+    Orders --> DB[(PostgreSQL)]
+    API --> Tracking[Partner updates and tracking]
+    Tracking --> DB
+    Dispatch[Scheduled dispatch] <--> DB
+    Dispatch --> Routes[Route engine adapter]
+    Routes --> Redis[(Redis)]
+    Routes --> CPP[C++ Dijkstra]
+```
+
+- **Checkout** locks stock rows in SKU order. One transaction reserves all items in the lowest-ID warehouse that can fill the whole cart. A per-customer request key protects retries.
+- **Dispatch** processes express orders first, then creation time and ID. A transaction-scoped PostgreSQL advisory lock coordinates dispatchers. A partial unique index allows only one active trip per partner.
+- **Tracking** polls every three seconds. The server interpolates a position between saved stops using pickup and arrival times. Coordinates and travel speed are simulated.
+- **Cancellation** is available to the customer before pickup. `POST /api/orders/{id}/cancel` releases the partner and restores stock in one transaction. Repeated cancellations return 204 without adding stock twice. Pickup closes cancellation with 409. Unreachable orders remain pending until cancelled or a route becomes available.
+- **Caching** uses Redis for successful route steps for one hour. Keys include the road file version and direction. Restart after changing map data. On cache failure the adapter uses C++ directly and pauses cache calls for 30 seconds. Checkout and inventory always use PostgreSQL.
+
+Compose enables Redis internally. For a manual launch, set `ROUTING_REDIS_HOST` and optionally `ROUTING_REDIS_PORT` (default 6379) for a trusted local Redis instance. Leave the host unset to run without Redis. No external maps or AI service is required.
 
 ## Project layout
 
@@ -196,7 +238,15 @@ Invoke-RestMethod $tracking -WebSession $session | ConvertTo-Json -Depth 6
 
 The order moves from `PLACED` to `ASSIGNED`, `OUT_FOR_DELIVERY` and `DELIVERED`. The ETA includes travel to pickup and onward to the customer at 10 m/s (36 km/h). Each tracking request calculates a simulated position along the saved route. For a faster demo, set `DISPATCH_METRES_PER_SECOND` to `100` before starting the backend. On arrival the partner becomes available at the destination.
 
-## Run the inventory checks
+## Verification
+
+Run `mvn -f backend/pom.xml test` for the JUnit suite and `npm run build --prefix frontend` for the production dashboard. The Docker build also runs the standalone inventory check below.
+
+[GitHub Actions](.github/workflows/ci.yml) builds the stack on a clean runner, checks readiness and the dashboard, runs [HTTP integration tests](tests/checkout.py) against PostgreSQL, and checks that a route key in Redis expires. The tests create orders, race concurrent clients, cancel and deliver orders, and check role permissions.
+
+To repeat the integration suite locally, use a fresh Compose project name and an unused port. In PowerShell, set `$env:COMPOSE_PROJECT_NAME` to a unique test name, `$env:PARCELWAY_PORT` to `18081` and `$env:DEMO_PASSWORD` to a temporary demo password. Run `docker compose up --build -d`, wait for readiness on that port and run `python tests/checkout.py` with Python 3.10+. Run `docker compose down` in the same terminal to stop the test stack. Use a fresh test volume for each run.
+
+### Standalone inventory check
 
 From the project root with JDK 11 or newer installed, run the following commands.
 

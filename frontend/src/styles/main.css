@@ -407,6 +407,21 @@ header .shell {
   background: #fff0ed;
   color: #a33621;
 }
+.cancel-order {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  border-top: 1px solid var(--border);
+  margin-top: 20px;
+  padding-top: 18px;
+}
+.quiet.danger {
+  color: #a33621;
+  border-color: #f2c4bb;
+}
+.quiet.danger:hover:enabled {
+  background: #fff0ed;
+}
 .plot {
   width: 100%;
   display: block;

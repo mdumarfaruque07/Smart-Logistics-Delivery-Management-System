@@ -32,4 +32,10 @@ class OrderController {
         }
         return orders.place(customer.getName(), checkout, key);
     }
+
+    @PostMapping("/api/orders/{id}/cancel")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void cancel(Principal customer, @PathVariable long id) {
+        orders.cancel(customer.getName(), id);
+    }
 }

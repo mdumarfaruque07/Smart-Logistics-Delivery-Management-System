@@ -141,6 +141,46 @@ function Checkout({ user, onPlaced }) {
   )
 }
 
+function CancelOrder({ trip, onRefresh }) {
+  const [confirm, setConfirm] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  if (trip.status === 'CANCELLED') return <p>This order was cancelled. Stock is available again.</p>
+  if (trip.status !== 'PLACED' && trip.status !== 'ASSIGNED') return null
+
+  async function cancel() {
+    setBusy(true)
+    setError('')
+    try {
+      await api('/orders/' + trip.orderId + '/cancel', { method: 'POST' })
+    } catch (err) {
+      setError(err.status === 409 ? 'Pickup has started. Cancellation is closed.' : message(err))
+    } finally {
+      setBusy(false)
+      setConfirm(false)
+      onRefresh()
+    }
+  }
+  return (
+    <div className="cancel-order">
+      {confirm ? (
+        <>
+          <p>Cancel order #{trip.orderId}? This will release the reserved items.</p>
+          <div className="inline">
+            <button className="quiet" disabled={busy} onClick={() => setConfirm(false)}>Keep order</button>
+            <button className="quiet danger" disabled={busy} onClick={cancel}>
+              {busy ? 'Cancelling…' : 'Yes, cancel'}
+            </button>
+          </div>
+        </>
+      ) : (
+        <button className="quiet danger" onClick={() => setConfirm(true)}>Cancel order</button>
+      )}
+      {error && <p role="alert">{error}</p>}
+    </div>
+  )
+}
+
 export default function Customer({ user }) {
   const orders = useData('/orders', 5000)
   const [selected, setSelected] = useState(null)
@@ -163,7 +203,15 @@ export default function Customer({ user }) {
       <div className="columns">
         {selected ? (
           <section className="panel">
-            {trip.data ? <Tracking trip={trip.data} /> : <p>{trip.error || 'Loading tracking…'}</p>}
+            {trip.data ? (
+              <>
+                <Tracking trip={trip.data} />
+                <CancelOrder key={selected} trip={trip.data} onRefresh={() => {
+                  trip.refresh()
+                  orders.refresh()
+                }} />
+              </>
+            ) : <p>{trip.error || 'Loading tracking…'}</p>}
           </section>
         ) : (
           <Checkout user={user} onPlaced={placed} />

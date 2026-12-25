@@ -41,6 +41,7 @@ class AuthConfiguration {
                         .requestMatchers(HttpMethod.GET, stock).hasAnyRole("CUSTOMER", "ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/warehouses/select").hasAnyRole("CUSTOMER", "ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/orders").hasRole("CUSTOMER")
+                        .requestMatchers(HttpMethod.POST, "/api/orders/{id}/cancel").hasRole("CUSTOMER")
                         .requestMatchers(HttpMethod.GET, "/api/orders", "/api/products").hasRole("CUSTOMER")
                         .requestMatchers(HttpMethod.GET, "/api/locations").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/admin/**").hasRole("ADMIN")

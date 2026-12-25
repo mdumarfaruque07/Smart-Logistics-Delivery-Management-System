@@ -58,6 +58,23 @@ public class StockRepository {
         return Optional.empty();
     }
 
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void restoreOrder(long warehouseId, long orderId) {
+        // Acquire stock locks in the same SKU order as checkout.
+        record Line(String sku, int quantity) {}
+        var lines = jdbc.query("SELECT sku, quantity FROM order_items WHERE order_id = ? ORDER BY sku",
+                (row, index) -> new Line(row.getString(1), row.getInt(2)), orderId);
+        for (Line line : lines) {
+            int changed = jdbc.update("""
+                    UPDATE inventory SET available_quantity = available_quantity + ?
+                    WHERE warehouse_id = ? AND sku = ?
+                    """, line.quantity(), warehouseId, line.sku());
+            if (changed != 1) {
+                throw new IllegalStateException("Missing inventory for order " + orderId);
+            }
+        }
+    }
+
     Optional<Integer> findQuantity(long warehouseId, String sku) {
         return jdbc.queryForList("""
                 SELECT available_quantity FROM inventory
